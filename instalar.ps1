@@ -50,6 +50,26 @@ function Perguntar([string]$texto) {
     return ($r -eq '' -or $r -match '^[sSyY]')
 }
 
+# Download que não trava: limite de tempo, retomada e novas tentativas.
+# Usa o curl.exe do Windows 10/11; se não existir, cai no Invoke-WebRequest com tempo limite.
+function Baixar([string]$url, [string]$destino, [switch]$Retomar) {
+    $curl = Join-Path $env:WINDIR 'System32\curl.exe'
+    for ($tentativa = 1; $tentativa -le 4; $tentativa++) {
+        if (Test-Path $curl) {
+            $opcoes = @('-L', '--fail', '-sS', '--connect-timeout', '30', '--speed-time', '60', '--speed-limit', '1024', '-o', $destino)
+            if ($Retomar -and (Test-Path $destino)) { $opcoes += @('-C', '-') }
+            & $curl @opcoes $url
+            if ($LASTEXITCODE -eq 0) { return }
+            if ($LASTEXITCODE -eq 33 -or $LASTEXITCODE -eq 22) { Remove-Item $destino -Force -ErrorAction SilentlyContinue }  # retomada recusada
+        } else {
+            try { Invoke-WebRequest $url -OutFile $destino -UseBasicParsing -TimeoutSec 900 -ErrorAction Stop; return } catch { }
+        }
+        Escrever "Download interrompido; tentando de novo ($tentativa/4)..." Yellow
+        Start-Sleep 5
+    }
+    Falhar "Não consegui baixar $url. Confira a internet e rode de novo."
+}
+
 # ---------------------------------------------------------------- administrador
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -158,7 +178,7 @@ else {
     New-Item -ItemType Directory -Force -Path $dirCabo | Out-Null
     $zipCabo = Join-Path $dirCabo 'vbcable.zip'
     Escrever 'Baixando o VB-Cable (vb-audio.com)...'
-    Invoke-WebRequest $UrlVBCable -OutFile $zipCabo -UseBasicParsing -ErrorAction Stop
+    Baixar $UrlVBCable $zipCabo
     Expand-Archive $zipCabo -DestinationPath $dirCabo -Force -ErrorAction Stop
     Escrever 'Instalando o VB-Cable. Se o Windows perguntar se confia no driver da VB-Audio, clique em Instalar.' Yellow
     $p = Start-Process (Join-Path $dirCabo 'VBCABLE_Setup_x64.exe') -ArgumentList '-i', '-h' -Wait -PassThru
@@ -187,7 +207,7 @@ if ($Pacote -and (Test-Path $Pacote -PathType Container)) {
     if ($Pacote) { Copy-Item $Pacote $zip -Force }
     else {
         Escrever 'Baixando a versão mais recente do GitHub...'
-        Invoke-WebRequest $UrlPacote -OutFile $zip -UseBasicParsing -ErrorAction Stop
+        Baixar $UrlPacote $zip
     }
     Expand-Archive $zip -DestinationPath $Fonte -Force -ErrorAction Stop
     Remove-Item $zip -Force -ErrorAction SilentlyContinue
@@ -230,8 +250,13 @@ if (VMExiste) {
     if (-not $esperado) { Falhar 'Não achei o checksum da imagem do Ubuntu.' }
     $esperado = $esperado.Split(' ')[0].ToLower()
     if (-not (Test-Path $vmdk) -or (Get-FileHash $vmdk -Algorithm SHA256).Hash.ToLower() -ne $esperado) {
-        Invoke-WebRequest "$UrlUbuntu/$ImagemUbuntu" -OutFile $vmdk -UseBasicParsing -ErrorAction Stop
-        if ((Get-FileHash $vmdk -Algorithm SHA256).Hash.ToLower() -ne $esperado) { Falhar 'A imagem do Ubuntu veio corrompida (checksum diferente).' }
+        Baixar "$UrlUbuntu/$ImagemUbuntu" $vmdk -Retomar
+        if ((Get-FileHash $vmdk -Algorithm SHA256).Hash.ToLower() -ne $esperado) {
+            # a retomada pode ter emendado um pedaço velho: baixa inteiro de novo
+            Remove-Item $vmdk -Force -ErrorAction SilentlyContinue
+            Baixar "$UrlUbuntu/$ImagemUbuntu" $vmdk
+            if ((Get-FileHash $vmdk -Algorithm SHA256).Hash.ToLower() -ne $esperado) { Falhar 'A imagem do Ubuntu veio corrompida (checksum diferente).' }
+        }
     }
     Escrever 'Imagem conferida (SHA256 ok).'
 
