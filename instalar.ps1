@@ -281,7 +281,15 @@ public static class KnupIso {
 
     $vdi = Join-Path $DirVM "$NomeVM.vdi"
     if (Test-Path $vdi) { & $VBox closemedium disk $vdi 2>$null | Out-Null; Remove-Item $vdi -Force }
+    # um registro antigo da mesma imagem (de uma instalação anterior) faz o clone falhar
+    & $VBox closemedium disk $vmdk 2>$null | Out-Null
+    foreach ($bloco in ((& $VBox list hdds 2>$null | Out-String) -split '(?:\r?\n){2,}')) {
+        if ($bloco -match ('(?m)^Location:.*' + [regex]::Escape($ImagemUbuntu)) -and $bloco -match '(?m)^UUID:\s+(\S+)') {
+            & $VBox closemedium disk $Matches[1] 2>$null | Out-Null
+        }
+    }
     VB clonemedium disk $vmdk $vdi --format VDI | Out-Null
+    & $VBox closemedium disk $vmdk 2>$null | Out-Null   # a imagem é só a origem; não fica registrada
     VB modifymedium disk $vdi --resize 12288 | Out-Null
     VB createvm --name $NomeVM --ostype Ubuntu_64 --basefolder $DirVM --register | Out-Null
     VB modifyvm $NomeVM --memory 1536 --cpus 2 --ioapic on --firmware bios --audio-enabled off `

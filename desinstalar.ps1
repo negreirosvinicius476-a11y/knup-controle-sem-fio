@@ -95,6 +95,15 @@ if ($VBox -and ((& $VBox list vms 2>$null | Out-String) -match ('"' + [regex]::E
 } else {
     Escrever 'A VM não estava registrada no VirtualBox.'
 }
+# discos que tenham ficado registrados no VirtualBox (imagem do Ubuntu da instalação)
+if ($VBox) {
+    foreach ($bloco in ((& $VBox list hdds 2>$null | Out-String) -split '(?:\r?\n){2,}')) {
+        if ($bloco -match '(?m)^Location:\s+(.+)$' -and $Matches[1].Trim().StartsWith($Pasta, [StringComparison]::OrdinalIgnoreCase) `
+            -and $bloco -match '(?m)^UUID:\s+(\S+)') {
+            & $VBox closemedium disk $Matches[1] 2>$null | Out-Null
+        }
+    }
+}
 
 # ---------------------------------------------------------------- adaptador
 Etapa 'Devolvendo as configurações do adaptador'
