@@ -1,0 +1,18 @@
+#cloud-config
+# Configuração da primeira partida da VM (cloud-init). O instalar.ps1 troca __CHAVE_PUBLICA__
+# pela chave SSH gerada na instalação. Não há senha: só a chave dá acesso.
+hostname: knup-controle
+users:
+  - name: knup
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - __CHAVE_PUBLICA__
+ssh_pwauth: false
+apt:
+  conf: |
+    Acquire::ForceIPv4 "true";
+package_update: false
+runcmd:
+  - [ bash, -c, "echo PRONTO > /var/log/knup-primeira-partida" ]
